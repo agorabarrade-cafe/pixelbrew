@@ -1,0 +1,39 @@
+defmodule AgoraPixelBrew.Games.RoomTest do
+  use ExUnit.Case, async: false
+  alias AgoraPixelBrew.Games
+
+  test "two different tokens share a room, enforce turns, and see the same game" do
+    one = "player-one-#{System.unique_integer([:positive])}"
+    two = "player-two-#{System.unique_integer([:positive])}"
+    assert {:ok, code} = Games.create_room(one)
+    assert {:ok, first} = Games.join_room(code, one, self())
+    assert first.players == 1
+    refute first.ready
+    assert {:ok, second} = Games.join_room(code, two, self())
+    assert second.ready
+    assert second.you == 1
+    key = Games.room_key(code)
+    assert {:error, _} = Games.place(key, two, 0)
+    assert {:ok, _} = Games.place(key, one, 0)
+    assert {:error, _} = Games.place(key, one, 1)
+    assert {:ok, _} = Games.place(key, two, 1)
+    assert {:ok, updated_one} = Games.state(key, one)
+    assert {:ok, updated_two} = Games.state(key, two)
+    assert updated_one.board == updated_two.board
+    assert updated_one.moves == 2
+  end
+
+  test "a third player cannot take a seat in a full room" do
+    assert {:ok, code} = Games.create_room("first")
+    assert {:ok, _} = Games.join_room(code, "first", self())
+    assert {:ok, _} = Games.join_room(code, "second", self())
+    assert {:error, _} = Games.join_room(code, "third", self())
+  end
+
+  test "solo mode never waits for another browser" do
+    token = "solo-#{System.unique_integer([:positive])}"
+    assert {:ok, state} = Games.open_solo(token, self())
+    assert state.can_play
+    assert {:ok, _} = Games.place(Games.solo_key(token), token, 0)
+  end
+end

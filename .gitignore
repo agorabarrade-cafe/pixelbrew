@@ -1,0 +1,6 @@
+/_build/
+/deps/
+/.elixir_ls/
+/priv/static/assets/vendor/*.js
+*.beam
+.DS_Store

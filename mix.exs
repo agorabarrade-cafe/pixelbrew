@@ -19,6 +19,10 @@ defmodule AgoraPixelBrew.MixProject do
     ]
   end
 
+  def cli do
+    [preferred_envs: [precommit: :test]]
+  end
+
   defp deps do
     [
       {:phoenix, "~> 1.8.0"},
@@ -33,6 +37,7 @@ defmodule AgoraPixelBrew.MixProject do
   defp aliases do
     [
       setup: ["deps.get", "assets.vendor"],
+      precommit: ["compile --warnings-as-errors", "test"],
       "assets.vendor": [&vendor_assets/1]
     ]
   end

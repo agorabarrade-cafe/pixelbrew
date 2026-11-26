@@ -1,0 +1,6 @@
+_build/
+deps/
+.git/
+*.zip
+*.pyc
+.DS_Store

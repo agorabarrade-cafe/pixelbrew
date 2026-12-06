@@ -25,11 +25,24 @@ defmodule AgoraPixelBrew.Games.Engine do
     %__MODULE__{next_level: random_piece()}
   end
 
-  @spec random_piece() :: 1 | 2
-  def random_piece, do: if(:rand.uniform(100) <= 83, do: 1, else: 2)
+  @spec random_piece() :: 1..2
+  def random_piece, do: random_piece(0)
 
-  @spec place(t(), integer(), 1..2) :: {:ok, t(), map()} | {:error, String.t()}
-  def place(%__MODULE__{} = game, index, next_level \\ random_piece()) do
+  defp random_piece(highest_level) do
+    thresholds =
+      case highest_level do
+        level when level >= 5 -> [60, 85, 96, 99]
+        4 -> [68, 90, 98]
+        3 -> [75, 95]
+        _ -> [83]
+      end
+
+    roll = :rand.uniform(100)
+    1 + Enum.count(thresholds, &(&1 < roll))
+  end
+
+  @spec place(t(), integer(), 1..7 | nil) :: {:ok, t(), map()} | {:error, String.t()}
+  def place(%__MODULE__{} = game, index, next_level \\ nil) do
     cond do
       not is_integer(index) or index < 0 or index >= @cell_count ->
         {:error, "Casilla inválida."}
@@ -72,7 +85,7 @@ defmodule AgoraPixelBrew.Games.Engine do
           game
           | board: board,
             variants: variants,
-            next_level: next_level,
+            next_level: next_level || random_piece(Enum.max(board)),
             score: score,
             moves: game.moves + 1,
             turn: 1 - game.turn,
@@ -89,6 +102,7 @@ defmodule AgoraPixelBrew.Games.Engine do
   def neighbors(index) when is_integer(index) and index >= 0 and index < @cell_count do
     row = div(index, @size)
     col = rem(index, @size)
+
     []
     |> maybe_add(row > 0, index - @size)
     |> maybe_add(row < @size - 1, index + @size)

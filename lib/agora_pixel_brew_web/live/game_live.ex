@@ -115,14 +115,8 @@ defmodule AgoraPixelBrewWeb.GameLive do
     ~H"""
     <div class="shell">
       <header class="header">
-        <div class="brand">
-          <span class="logo" aria-hidden="true"><img src="/assets/sprites/moneda-cafe-64.png" alt="" /></span>
-          <div>
-            <div class="eyebrow">BARRA DE CAFÉ EN PIXELES</div>
-            <h1>ÁGORA <span>PIXEL BREW</span></h1>
-          </div>
-        </div>
-        <div class="edition">EDICIÓN <b>LIVEVIEW</b></div>
+        <img class="brand-icon" src="/assets/sprites/moneda-cafe-128.png" width="48" height="48" alt="" />
+        <h1>Ágora <span>Pixel Brew</span></h1>
       </header>
 
       <main>
@@ -173,9 +167,12 @@ defmodule AgoraPixelBrewWeb.GameLive do
           <section class="scoreboard" aria-label="Puntuación y próximo turno">
             <div class="stat"><span>PUNTUACIÓN</span><strong>{Integer.to_string(@game.score) |> String.pad_leading(4, "0")}</strong></div>
             <div class="stat"><span>MOVIMIENTOS</span><strong>{@game.moves}</strong></div>
-            <div class="stat next-stat">
-              <span>SIGUIENTE</span>
-              <div class="next-piece"><img src={sprite(@game.next_level, false)} alt={tile_name(@game.next_level)} /></div>
+            <div id="next-piece" class="stat next-stat" role="status" aria-atomic="true">
+              <div class="next-copy">
+                <span>SIGUIENTE</span>
+                <b>{tile_name(@game.next_level)}</b>
+              </div>
+              <div class="next-piece"><img src={sprite(@game.next_level, false)} alt="" /></div>
             </div>
           </section>
 
@@ -253,7 +250,6 @@ defmodule AgoraPixelBrewWeb.GameLive do
         </div>
         <p>Personajes y objetos preparados para futuras mecánicas.</p>
       </section>
-      <footer>ÁGORA PIXEL BREW <span>·</span> ELIXIR + PHOENIX LIVEVIEW</footer>
     </div>
     """
   end

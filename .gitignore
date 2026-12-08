@@ -4,3 +4,4 @@
 /priv/static/assets/vendor/*.js
 *.beam
 .DS_Store
+/priv/static/assets/app.js

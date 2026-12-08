@@ -36,8 +36,6 @@ defmodule AgoraPixelBrewWeb.Layouts do
         <meta property="og:image:alt" content="Ágora Pixel Brew con una cafetera y un grano de café en pixel art" />
         <title>{@title}</title>
         <link rel="stylesheet" href="/assets/style.css" />
-        <script defer src="/assets/vendor/phoenix.min.js"></script>
-        <script defer src="/assets/vendor/phoenix_live_view.min.js"></script>
         <script defer src="/assets/app.js"></script>
       </head>
       <body>{@inner_content}</body>
@@ -45,9 +43,12 @@ defmodule AgoraPixelBrewWeb.Layouts do
     """
   end
 
+  attr(:flash, :map, required: true)
+  slot(:inner_block, required: true)
+
   def app(assigns) do
     ~H"""
-    <div id="app-layout">{@inner_content}</div>
+    <div id="app-layout">{render_slot(@inner_block)}</div>
     """
   end
 end

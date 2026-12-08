@@ -1,5 +1,8 @@
 import Config
 
+config :agora_pixel_brew, ecto_repos: [AgoraPixelBrew.Repo]
+config :agora_pixel_brew, AgoraPixelBrew.Repo, log: false
+
 config :agora_pixel_brew, AgoraPixelBrewWeb.Endpoint,
   url: [host: "localhost"],
   render_errors: [formats: [html: AgoraPixelBrewWeb.ErrorHTML], layout: false],
@@ -9,5 +12,6 @@ config :agora_pixel_brew, AgoraPixelBrewWeb.Endpoint,
   http: [ip: {0, 0, 0, 0}, port: 4000],
   server: true
 
+config :phoenix, :filter_parameters, ["password", "phone", "token", "digest"]
 config :phoenix, :json_library, Jason
 import_config "#{config_env()}.exs"

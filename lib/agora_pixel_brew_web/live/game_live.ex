@@ -178,7 +178,12 @@ defmodule AgoraPixelBrewWeb.GameLive do
   end
 
   def handle_event("validate_profile", %{"profile" => attrs}, socket) do
-    {:noreply, assign(socket, profile_form: profile_form(attrs, :validate), profile_error: nil)}
+    focused_id = socket.assigns.profile_form[:phone].id
+
+    {:noreply,
+     socket
+     |> assign(profile_form: profile_form(attrs, :validate), profile_error: nil)
+     |> push_event("restore_profile_phone_focus", %{id: focused_id})}
   end
 
   def handle_event("save_profile", params, socket) do
@@ -511,7 +516,7 @@ defmodule AgoraPixelBrewWeb.GameLive do
 
   defp refresh_publication(socket, _), do: assign(socket, :published?, false)
 
-  defp profile_form(attrs \\ %{}, action \\ nil) do
+  defp profile_form(attrs \\ %{"phone" => "+52"}, action \\ nil) do
     %Profile{} |> Profile.changeset(attrs) |> to_form(action: action)
   end
 

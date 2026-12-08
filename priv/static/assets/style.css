@@ -148,6 +148,10 @@ body {background:radial-gradient(circle at 50% 0%,#463025 0%,#20130f 55%);}
   font: inherit;
 }
 
+.phone-input { display: flex; align-items: center; border: 1px solid #a27656; border-radius: .5rem; background: #20130f; }
+.phone-input span { padding-inline: .75rem; color: #e9b574; font-weight: 700; }
+.phone-input input { border: 0 !important; background: transparent !important; }
+
 .game-dialog [aria-invalid="true"] { border-color: #ffae9e; }
 .game-dialog [role="alert"], .game-dialog [id$="-errors"] { color: #ffae9e; }
 .contact-choice { display: flex; align-items: flex-start; gap: .5rem; font-size: .9rem; }

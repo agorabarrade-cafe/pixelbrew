@@ -38,6 +38,9 @@ defmodule AgoraPixelBrewWeb.GameLiveTest do
     render_hook(view, "profile_reconnect")
     refute has_element?(view, "#profile-dialog")
     render_click(element(view, "#open-profile"))
+    assert has_element?(view, ".phone-input > span", "+52")
+    assert has_element?(view, "#profile_phone[inputmode='numeric']")
+    assert has_element?(view, "#profile_phone[value='']")
 
     render_change(form(view, "#save-profile-form", profile: %{name: "Ana", phone: "123"}))
     assert has_element?(view, "#profile_phone[aria-invalid='true']")
@@ -45,7 +48,7 @@ defmodule AgoraPixelBrewWeb.GameLiveTest do
 
     render_submit(
       form(view, "#save-profile-form",
-        profile: %{name: "Ana", phone: "+52 55 5555 0101", contact: "true"}
+        profile: %{name: "Ana", phone: "5555550101", contact: "true"}
       )
     )
 

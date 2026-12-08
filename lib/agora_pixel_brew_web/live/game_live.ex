@@ -439,7 +439,18 @@ defmodule AgoraPixelBrewWeb.GameLive do
         <fieldset id="profile-fields" data-fields>
           <%= if not @profile_registered? do %>
             <.profile_input field={@profile_form[:name]} label="Nombre" type="text" autocomplete="name" />
-            <.profile_input field={@profile_form[:phone]} label="Teléfono con prefijo internacional" type="tel" autocomplete="tel" />
+            <label for={@profile_form[:phone].id}>Teléfono</label>
+            <div class="phone-input">
+              <span aria-hidden="true">+52</span>
+              <input id={@profile_form[:phone].id} name={@profile_form[:phone].name}
+                type="tel" inputmode="numeric" autocomplete="tel-national"
+                value={phone_digits(@profile_form[:phone].value)} required
+                aria-invalid={to_string(@profile_form[:phone].errors != [])}
+                aria-describedby="profile_phone-errors" />
+            </div>
+            <div id="profile_phone-errors" aria-live="polite">
+              <p :for={{message, _opts} <- @profile_form[:phone].errors}>{message}</p>
+            </div>
             <label class="contact-choice">
               <input type="hidden" name={@profile_form[:contact].name} value="false" />
               <input id={@profile_form[:contact].id} type="checkbox" name={@profile_form[:contact].name}
@@ -489,6 +500,10 @@ defmodule AgoraPixelBrewWeb.GameLive do
   end
 
   defp score_form, do: %PublishedScore{} |> PublishedScore.changeset(%{}) |> to_form()
+
+  defp phone_digits("+52" <> phone), do: phone
+  defp phone_digits(phone) when is_binary(phone), do: phone
+  defp phone_digits(_), do: ""
 
   defp publishable?(%{game: %{mode: :solo, over: true, saved: true}, published?: false}), do: true
   defp publishable?(_), do: false

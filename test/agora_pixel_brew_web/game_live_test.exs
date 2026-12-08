@@ -4,6 +4,12 @@ defmodule AgoraPixelBrewWeb.GameLiveTest do
   import Phoenix.LiveViewTest
   @endpoint AgoraPixelBrewWeb.Endpoint
 
+  setup do
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AgoraPixelBrew.Repo, shared: true)
+    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
+    :ok
+  end
+
   test "home displays the six-by-six live board and normal/special fusion rules" do
     {:ok, view, html} = live(build_conn(), "/")
     assert html =~ "ÁGORA"
@@ -18,5 +24,35 @@ defmodule AgoraPixelBrewWeb.GameLiveTest do
     render_click(element(view, "button[phx-click='toggle_rooms']"))
     assert has_element?(view, "button[phx-click='create_room']")
     assert has_element?(view, "form[phx-submit='join_room']")
+  end
+
+  test "guest dismisses the prompt and can reopen it, validate, save, and revoke consent" do
+    {:ok, view, _} = live(build_conn(), "/")
+    refute has_element?(view, "#open-profile")
+
+    render_click(element(view, "#cell-0"))
+    assert has_element?(view, "#open-profile")
+    render_hook(view, "profile_timer")
+    assert has_element?(view, "#profile-dialog")
+    render_click(element(view, "#dismiss-profile"))
+    render_hook(view, "profile_reconnect")
+    refute has_element?(view, "#profile-dialog")
+    render_click(element(view, "#open-profile"))
+
+    render_change(form(view, "#save-profile-form", profile: %{name: "Ana", phone: "123"}))
+    assert has_element?(view, "#profile_phone[aria-invalid='true']")
+    refute has_element?(view, "#profile_contact[checked]")
+
+    render_submit(
+      form(view, "#save-profile-form",
+        profile: %{name: "Ana", phone: "+52 55 5555 0101", contact: "true"}
+      )
+    )
+
+    refute has_element?(view, "#profile-dialog")
+    assert has_element?(view, "#game-message", "Partida guardada.")
+    assert has_element?(view, "#revoke-contact")
+    render_click(element(view, "#revoke-contact"))
+    refute has_element?(view, "#revoke-contact")
   end
 end

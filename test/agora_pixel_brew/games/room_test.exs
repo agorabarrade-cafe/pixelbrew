@@ -2,6 +2,12 @@ defmodule AgoraPixelBrew.Games.RoomTest do
   use ExUnit.Case, async: false
   alias AgoraPixelBrew.Games
 
+  setup do
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AgoraPixelBrew.Repo, shared: true)
+    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
+    :ok
+  end
+
   test "two different tokens share a room, enforce turns, and see the same game" do
     one = "player-one-#{System.unique_integer([:positive])}"
     two = "player-two-#{System.unique_integer([:positive])}"

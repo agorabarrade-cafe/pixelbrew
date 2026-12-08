@@ -1,7 +1,9 @@
 defmodule AgoraPixelBrewWeb.GameLive do
-  use Phoenix.LiveView, layout: {AgoraPixelBrewWeb.Layouts, :app}
+  use Phoenix.LiveView, layout: false, log: false
 
   alias AgoraPixelBrew.Games
+  alias AgoraPixelBrew.Games.{Profile, PublishedScore}
+  alias AgoraPixelBrewWeb.Layouts
 
   @sprite_names %{
     1 => {"grano-cafe", "Grano"},
@@ -33,7 +35,18 @@ defmodule AgoraPixelBrewWeb.GameLive do
         notice: nil,
         show_rooms: false,
         show_help: false,
-        show_specials: false
+        show_specials: false,
+        profile_registered?: false,
+        contact_allowed?: false,
+        profile_dialog?: false,
+        profile_dismissed?: false,
+        profile_form: profile_form(),
+        profile_error: nil,
+        published?: false,
+        score_dialog?: false,
+        score_form: score_form(),
+        score_error: nil,
+        profile_prompt_ms: Application.get_env(:agora_pixel_brew, :profile_prompt_ms, 120_000)
       )
 
     result =
@@ -45,8 +58,15 @@ defmodule AgoraPixelBrewWeb.GameLive do
 
     case result do
       {:ok, state} ->
-        if connected?(socket), do: Phoenix.PubSub.subscribe(AgoraPixelBrew.PubSub, Games.topic(key))
-        {:ok, assign(socket, game: state)}
+        if connected?(socket),
+          do: Phoenix.PubSub.subscribe(AgoraPixelBrew.PubSub, Games.topic(key))
+
+        {:ok,
+         socket
+         |> assign(:game, state)
+         |> refresh_profile()
+         |> refresh_publication(state)
+         |> maybe_prompt(state.over)}
 
       {:error, message} ->
         {:ok, assign(socket, error: message)}
@@ -91,6 +111,146 @@ defmodule AgoraPixelBrewWeb.GameLive do
     end
   end
 
+  def handle_event("open_profile", _, socket) do
+    {:noreply, open_profile(socket)}
+  end
+
+  def handle_event("dismiss_profile", _, socket) do
+    {:noreply,
+     assign(socket,
+       profile_dialog?: false,
+       profile_dismissed?: true,
+       profile_form: profile_form(),
+       profile_error: nil
+     )}
+  end
+
+  def handle_event("profile_timer", _, socket), do: {:noreply, maybe_prompt(socket, true)}
+
+  def handle_event("profile_reconnect", params, socket) do
+    token = socket.assigns.player_token
+
+    reopened =
+      case socket.assigns.mode do
+        :solo ->
+          Games.open_solo(token, self())
+
+        :coop ->
+          Games.join_room(String.replace_prefix(socket.assigns.game_key, "R:", ""), token, self())
+      end
+
+    case reopened do
+      {:ok, game} ->
+        Phoenix.PubSub.unsubscribe(AgoraPixelBrew.PubSub, Games.topic(socket.assigns.game_key))
+        Phoenix.PubSub.subscribe(AgoraPixelBrew.PubSub, Games.topic(socket.assigns.game_key))
+
+        socket =
+          socket
+          |> assign(game: game, error: nil)
+          |> refresh_profile()
+          |> refresh_publication(game)
+
+        draft = params["draft"]
+        was_open? = socket.assigns.profile_dialog? or is_map(draft)
+        dismissed? = socket.assigns.profile_dismissed? or params["dismissed"] == true
+        socket = assign(socket, :profile_dismissed?, dismissed?)
+
+        socket =
+          cond do
+            was_open? and game.saved and socket.assigns.profile_registered? ->
+              confirm_save(socket)
+
+            params["dismissed"] == true ->
+              assign(socket, profile_dialog?: false, profile_form: profile_form())
+
+            was_open? and is_map(draft) and not is_nil(draft["name"]) ->
+              socket |> open_profile() |> assign(:profile_form, profile_form(draft))
+
+            true ->
+              maybe_prompt(socket, true)
+          end
+
+        {:noreply, socket}
+
+      {:error, message} ->
+        {:noreply, assign(socket, error: message)}
+    end
+  end
+
+  def handle_event("validate_profile", %{"profile" => attrs}, socket) do
+    {:noreply, assign(socket, profile_form: profile_form(attrs, :validate), profile_error: nil)}
+  end
+
+  def handle_event("save_profile", params, socket) do
+    attrs = Map.get(params, "profile", %{})
+    %{game_key: key, player_token: token} = socket.assigns
+
+    case Games.save(key, token, attrs) do
+      :ok ->
+        case Games.state(key, token) do
+          {:ok, game} ->
+            {:noreply, socket |> assign(:game, game) |> refresh_profile() |> confirm_save()}
+
+          {:error, message} ->
+            {:noreply, assign(socket, profile_error: message)}
+        end
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, assign(socket, profile_form: to_form(changeset), profile_error: nil)}
+
+      {:error, message} ->
+        {:noreply, assign(socket, profile_error: message)}
+    end
+  end
+
+  def handle_event("revoke_contact", _, socket) do
+    case Games.revoke_contact(socket.assigns.player_token) do
+      {:ok, :ok} ->
+        {:noreply,
+         assign(socket, contact_allowed?: false, notice: "Retiraste tu autorización de contacto.")}
+
+      {:error, message} ->
+        {:noreply, assign(socket, notice: message)}
+    end
+  end
+
+  def handle_event("open_score", _, socket) do
+    if publishable?(socket.assigns) do
+      {:noreply, assign(socket, score_dialog?: true, score_form: score_form(), score_error: nil)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("dismiss_score", _, socket),
+    do: {:noreply, assign(socket, score_dialog?: false, score_error: nil)}
+
+  def handle_event("publish_score", %{"published_score" => attrs}, socket) do
+    case socket.assigns do
+      %{score_dialog?: true, game: %{game_id: id, mode: :solo, over: true}} when is_binary(id) ->
+        case Games.publish_score(socket.assigns.player_token, id, attrs) do
+          {:ok, _score} ->
+            {:noreply,
+             assign(socket,
+               published?: true,
+               score_dialog?: false,
+               score_error: nil,
+               score_form: score_form(),
+               notice: "Tu puntaje se registró en la clasificación."
+             )}
+
+          {:error, %Ecto.Changeset{} = changeset} ->
+            {:noreply, assign(socket, score_form: to_form(changeset), score_error: nil)}
+
+          {:error, message} ->
+            {:noreply, assign(socket, score_error: message)}
+        end
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("toggle_rooms", _params, socket),
     do: {:noreply, update(socket, :show_rooms, &(!&1))}
 
@@ -103,7 +263,7 @@ defmodule AgoraPixelBrewWeb.GameLive do
   @impl true
   def handle_info({:room_updated, key}, %{assigns: %{game_key: key}} = socket) do
     case Games.state(key, socket.assigns.player_token) do
-      {:ok, state} -> {:noreply, assign(socket, game: state)}
+      {:ok, state} -> {:noreply, socket |> update_game(state) |> maybe_prompt(state.over)}
       {:error, message} -> {:noreply, assign(socket, error: message)}
     end
   end
@@ -113,10 +273,18 @@ defmodule AgoraPixelBrewWeb.GameLive do
   @impl true
   def render(assigns) do
     ~H"""
+    <Layouts.app flash={@flash}>
     <div class="shell">
+      <aside id="profile-connection" phx-hook="ProfileConnection" phx-update="ignore"
+        data-eligible={to_string(prompt_eligible?(assigns))} data-active={to_string(@game != nil and @game.ready and not @game.over)} data-prompt-ms={@profile_prompt_ms}>
+        <p id="offline-status" class="offline-status" role="status" hidden>
+          Se perdió la conexión. Podrás guardar cuando vuelva.
+        </p>
+      </aside>
       <header class="header">
         <img class="brand-icon" src="/assets/sprites/moneda-cafe-128.png" width="48" height="48" alt="" />
         <h1>Ágora <span>Pixel Brew</span></h1>
+        <.link id="open-leaderboard" navigate="/clasificacion">Clasificación</.link>
       </header>
 
       <main>
@@ -131,7 +299,8 @@ defmodule AgoraPixelBrewWeb.GameLive do
         <%= if @error do %>
           <section class="room-panel" role="alert">
             <p>{@error}</p>
-            <a class="primary button-link" href="/">Volver a jugar</a>
+            <button id="retry-game" class="primary" phx-click="profile_reconnect" type="button">Reintentar</button>
+            <a :if={@mode == :coop} class="secondary button-link" href="/">Volver a jugar</a>
           </section>
         <% else %>
           <div class="modes" role="group" aria-label="Modo de juego">
@@ -143,7 +312,7 @@ defmodule AgoraPixelBrewWeb.GameLive do
             <%= if @mode == :coop do %>
               <div class="room-active">
                 <div><small>SALA PRIVADA</small><strong>{@game.room}</strong></div>
-                <button id="copy-invite" class="secondary" phx-hook="CopyInvite" type="button">COPIAR ENLACE</button>
+                <button id="copy-invite" class="secondary" phx-hook="CopyInvite" phx-update="ignore" type="button">COPIAR ENLACE</button>
               </div>
               <p class="room-status">
                 <%= if @game.ready do %>
@@ -210,7 +379,11 @@ defmodule AgoraPixelBrewWeb.GameLive do
           </div>
 
           <div class="action-row">
-            <button class="secondary restart" phx-click="restart" type="button">↺ NUEVA PARTIDA</button>
+            <button :if={publishable?(assigns)} id="open-score" type="button" class="primary" phx-click="open_score">Publicar puntaje</button>
+            <p :if={@game.over and @published?} id="score-published" role="status">Puntaje registrado</p>
+            <button :if={@game.moves > 0 and (not @game.saved or not @profile_registered?)} id="open-profile" class="primary" phx-click="open_profile" type="button">Guardar partida</button>
+            <button :if={@contact_allowed?} id="revoke-contact" class="secondary" phx-click="revoke_contact" type="button">Retirar permiso de contacto</button>
+            <button id="restart-game" class="secondary restart" phx-click="restart" type="button">↺ NUEVA PARTIDA</button>
             <button class="secondary" phx-click="toggle_help" type="button">? CÓMO JUGAR</button>
           </div>
 
@@ -251,8 +424,137 @@ defmodule AgoraPixelBrewWeb.GameLive do
         <p>Personajes y objetos preparados para futuras mecánicas.</p>
       </section>
     </div>
+
+    <dialog :if={@profile_dialog?} id="profile-dialog" class="game-dialog" phx-hook="GameDialog" data-dismiss="dismiss_profile" aria-labelledby="profile-title">
+      <h2 id="profile-title">Guarda tu partida</h2>
+      <p :if={not @profile_registered?}>Usa el mismo navegador para recuperar tu partida.</p>
+      <p :if={@profile_error} id="profile-error" role="alert">{@profile_error}</p>
+      <p id="profile-offline" data-offline role="status" hidden>Se perdió la conexión. Podrás guardar cuando vuelva.</p>
+      <.form for={@profile_form} id="save-profile-form" phx-change="validate_profile" phx-submit="save_profile">
+        <fieldset id="profile-fields" data-fields>
+          <%= if not @profile_registered? do %>
+            <.profile_input field={@profile_form[:name]} label="Nombre" type="text" autocomplete="name" />
+            <.profile_input field={@profile_form[:phone]} label="Teléfono con prefijo internacional" type="tel" autocomplete="tel" />
+            <label class="contact-choice">
+              <input type="hidden" name={@profile_form[:contact].name} value="false" />
+              <input id={@profile_form[:contact].id} type="checkbox" name={@profile_form[:contact].name}
+                value="true" checked={Phoenix.HTML.Form.normalize_value("checkbox", @profile_form[:contact].value)} />
+              Acepto recibir mensajes de Ágora por WhatsApp sobre competencias y promociones.
+            </label>
+          <% else %>
+            <input type="hidden" name="profile[existing]" value="true" />
+          <% end %>
+          <button id="save-profile" class="primary" type="submit" phx-disable-with="Guardando…">Guardar partida</button>
+        </fieldset>
+        <button id="dismiss-profile" data-dismiss-button class="secondary" phx-click="dismiss_profile" type="button">Ahora no</button>
+      </.form>
+    </dialog>
+    <dialog :if={@score_dialog?} id="score-dialog" class="game-dialog" phx-hook="GameDialog" data-dismiss="dismiss_score"
+      aria-labelledby="score-title">
+      <h2 id="score-title">Publica tu puntaje</h2>
+      <p>El nombre que elijas aparecerá junto a tus {@game.score} puntos en la clasificación pública.</p>
+      <p :if={@score_error} id="score-error" role="alert">{@score_error}</p>
+      <p id="score-offline" data-offline role="status" hidden>Se perdió la conexión. Podrás publicar cuando vuelva.</p>
+      <.form for={@score_form} id="publish-score-form" phx-submit="publish_score">
+        <fieldset data-fields>
+          <.profile_input field={@score_form[:public_name]} label="Nombre público" type="text" autocomplete="off" />
+          <button id="publish-score" class="primary" type="submit" phx-disable-with="Publicando…">Publicar</button>
+        </fieldset>
+        <button id="dismiss-score" data-dismiss-button class="secondary" phx-click="dismiss_score" type="button">Cancelar</button>
+      </.form>
+    </dialog>
+    </Layouts.app>
     """
   end
+
+  attr(:field, Phoenix.HTML.FormField, required: true)
+  attr(:label, :string, required: true)
+  attr(:type, :string, required: true)
+  attr(:autocomplete, :string, required: true)
+
+  defp profile_input(assigns) do
+    ~H"""
+    <label for={@field.id}>{@label}</label>
+    <input id={@field.id} name={@field.name} type={@type} autocomplete={@autocomplete}
+      value={@field.value} required aria-invalid={to_string(@field.errors != [])} aria-describedby={"#{@field.id}-errors"} />
+    <div id={"#{@field.id}-errors"} aria-live="polite">
+      <p :for={{message, _opts} <- @field.errors}>{message}</p>
+    </div>
+    """
+  end
+
+  defp score_form, do: %PublishedScore{} |> PublishedScore.changeset(%{}) |> to_form()
+
+  defp publishable?(%{game: %{mode: :solo, over: true, saved: true}, published?: false}), do: true
+  defp publishable?(_), do: false
+
+  defp update_game(socket, state) do
+    if socket.assigns.game && socket.assigns.game.game_id == state.game_id do
+      assign(socket, :game, state)
+    else
+      socket |> assign(game: state, score_dialog?: false) |> refresh_publication(state)
+    end
+  end
+
+  defp refresh_publication(socket, %{mode: :solo, over: true, game_id: id}) when is_binary(id) do
+    case Games.published_score?(id) do
+      {:ok, published?} ->
+        assign(socket,
+          published?: published?,
+          score_dialog?: socket.assigns.score_dialog? and not published?
+        )
+
+      {:error, _} ->
+        socket
+    end
+  end
+
+  defp refresh_publication(socket, _), do: assign(socket, :published?, false)
+
+  defp profile_form(attrs \\ %{}, action \\ nil) do
+    %Profile{} |> Profile.changeset(attrs) |> to_form(action: action)
+  end
+
+  defp refresh_profile(socket) do
+    token = socket.assigns.player_token
+
+    case {Games.profile(token), Games.contact_allowed?(token)} do
+      {{:ok, profile}, {:ok, allowed}} ->
+        assign(socket, profile_registered?: not is_nil(profile), contact_allowed?: allowed)
+
+      _ ->
+        socket
+    end
+  end
+
+  defp confirm_save(socket) do
+    assign(socket,
+      profile_dialog?: false,
+      profile_form: profile_form(),
+      profile_error: nil,
+      notice: "Partida guardada."
+    )
+  end
+
+  defp prompt_eligible?(%{game: %{moves: moves} = game} = assigns),
+    do:
+      moves > 0 and not assigns.profile_dismissed? and not assigns.profile_dialog? and
+        (not game.saved or not assigns.profile_registered?)
+
+  defp prompt_eligible?(_), do: false
+
+  defp maybe_prompt(socket, true) do
+    if connected?(socket) and prompt_eligible?(socket.assigns),
+      do: open_profile(socket),
+      else: socket
+  end
+
+  defp maybe_prompt(socket, false), do: socket
+
+  defp open_profile(%{assigns: %{game: %{moves: moves}}} = socket) when moves > 0,
+    do: assign(socket, profile_dialog?: true)
+
+  defp open_profile(socket), do: socket
 
   defp sprite(level, special) do
     {basename, _name} = Map.fetch!(@sprite_names, level)
@@ -265,7 +567,9 @@ defmodule AgoraPixelBrewWeb.GameLive do
     name
   end
 
-  defp cell_label(index, 0, _special), do: "Fila #{div(index, 6) + 1}, columna #{rem(index, 6) + 1}: casilla vacía"
+  defp cell_label(index, 0, _special),
+    do: "Fila #{div(index, 6) + 1}, columna #{rem(index, 6) + 1}: casilla vacía"
+
   defp cell_label(index, level, special) do
     "Fila #{div(index, 6) + 1}, columna #{rem(index, 6) + 1}: #{tile_name(level)}#{if special, do: ", especial", else: ""}"
   end

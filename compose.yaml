@@ -1,8 +1,33 @@
 services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: agora_pixel_brew_dev
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d agora_pixel_brew_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
   agora-pixel-brew:
-    build: .
+    build:
+      context: .
+      args:
+        MIX_ENV: dev
     ports:
       - "4000:4000"
     environment:
       PORT: "4000"
+      DATABASE_URL: postgres://postgres:postgres@postgres/agora_pixel_brew_dev
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  postgres-data:

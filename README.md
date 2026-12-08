@@ -11,7 +11,7 @@ Juego de fusión **6×6** en pixel art, para **1 jugador** o **2 jugadores conec
 - Un solo tablero sincronizado para dos jugadores, turnos alternados, pausa cuando falta uno de los dos y recuperación tras reconexión.
 - Salas con código de seis caracteres, enlace de invitación y una identidad por navegador guardada en cookie firmada.
 - Cada partida vive en un `GenServer` bajo `DynamicSupervisor`; `Phoenix.PubSub` notifica a las vistas.
-- Sin PostgreSQL para el MVP. El estado reside en memoria: **reiniciar el servidor borra partidas y salas**.
+- PostgreSQL usa un volumen persistente al ejecutar Docker Compose.
 
 ## Inicio rápido con Docker
 
@@ -31,11 +31,16 @@ Requisitos: Erlang/OTP compatible con Elixir **1.18 o superior**, Elixir, Hex y 
 mix local.hex --force
 mix deps.get
 mix assets.vendor
+mix ecto.setup
 mix compile
 mix phx.server
 ```
 
-Abre **http://localhost:4000**. La tarea `mix assets.vendor` copia los JavaScript oficiales incluidos en las dependencias Phoenix y LiveView a la carpeta pública; no usa CDN.
+Abre **http://localhost:4000**. La tarea `mix assets.vendor` reúne Phoenix, LiveView y los hooks de la aplicación en `priv/static/assets/app.js`; no usa CDN.
+
+Configura `DATABASE_URL` para PostgreSQL local y `TEST_DATABASE_URL` para una base separada de pruebas. El Dockerfile compila para producción por defecto. Configura también `PHX_HOST` y `PHX_HTTPS=true` si usas un proxy HTTPS. En producción, confirma la disponibilidad de PostgreSQL y prueba la restauración de un respaldo antes de migrar. Conserva `SECRET_KEY_BASE` entre despliegues para mantener las sesiones firmadas. La cookie del jugador se conserva hasta un año en el navegador original.
+
+`PROFILE_PROMPT_MS` permite ajustar el intervalo de invitación al guardado. El valor predeterminado es de dos minutos.
 
 ## Probar con dos teléfonos
 
@@ -53,7 +58,7 @@ Abre **http://localhost:4000**. La tarea `mix assets.vendor` copia los JavaScrip
 mix test
 ```
 
-Los archivos ExUnit prueban las fusiones normales y especiales, encadenamientos, turnos y navegación LiveView. En este entorno de creación **no se dispone de un runtime Elixir ni de Docker**, por lo que los archivos ExUnit se suministran pero no se han ejecutado aquí. No se afirma que exista una comprobación end-to-end completada.
+ExUnit cubre las reglas del motor, los turnos, el guardado y la reanudación, el consentimiento y la clasificación.
 
 ## Estructura
 
@@ -65,14 +70,14 @@ lib/agora_pixel_brew_web/live/game_live.ex  # interfaz HEEx + eventos
 lib/agora_pixel_brew_web/router.ex     # rutas / y /s/:code
 priv/static/assets/sprites/           # sprites originales de la v1.4
 priv/static/assets/style.css          # interfaz adaptable móvil
-priv/static/assets/app.js             # bootstrap LiveView + copiar enlace
+assets/js/app.js                       # hooks JavaScript de LiveView
 ```
 
 **Nota de marca:** el rótulo Ágora ilustrado sigue siendo una versión provisional, no el logotipo oficial reproducido desde un original.
 
 ## Limitaciones de MVP
 
-- Salas y progreso **en memoria**, de un único nodo BEAM. Un despliegue multinodo requiere compartir/ubicar procesos y persistir estado.
+- Las partidas invitadas se mantienen en memoria hasta que se guardan. Cada sala activa se coordina en un único nodo BEAM.
 - Una sala no elimina jugadores inactivos automáticamente: los dos lugares quedan reservados para sus navegadores. No hay invitaciones con caducidad ni inicio de sesión de usuario.
 - Reiniciar la partida está permitido a cualquiera de los dos participantes; para un producto público conviene agregar confirmación de ambos.
 - Se conservan las reglas de la versión 1.4. Los complementos coleccionables son decorativos y no activan poderes.

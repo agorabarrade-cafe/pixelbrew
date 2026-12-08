@@ -42,7 +42,7 @@ defmodule AgoraPixelBrewWeb.GameLiveTest do
     assert has_element?(view, "#profile_phone[inputmode='numeric']")
     assert has_element?(view, "#profile_phone[value='']")
 
-    render_change(form(view, "#save-profile-form", profile: %{name: "Ana", phone: "123"}))
+    render_submit(form(view, "#save-profile-form", profile: %{name: "Ana", phone: "123"}))
     assert has_element?(view, "#profile_phone[aria-invalid='true']")
     refute has_element?(view, "#profile_contact[checked]")
 

@@ -177,15 +177,6 @@ defmodule AgoraPixelBrewWeb.GameLive do
     end
   end
 
-  def handle_event("validate_profile", %{"profile" => attrs}, socket) do
-    focused_id = socket.assigns.profile_form[:phone].id
-
-    {:noreply,
-     socket
-     |> assign(profile_form: profile_form(attrs, :validate), profile_error: nil)
-     |> push_event("restore_profile_phone_focus", %{id: focused_id})}
-  end
-
   def handle_event("save_profile", params, socket) do
     attrs = Map.get(params, "profile", %{})
     %{game_key: key, player_token: token} = socket.assigns
@@ -435,7 +426,7 @@ defmodule AgoraPixelBrewWeb.GameLive do
       <p :if={not @profile_registered?}>Usa el mismo navegador para recuperar tu partida.</p>
       <p :if={@profile_error} id="profile-error" role="alert">{@profile_error}</p>
       <p id="profile-offline" data-offline role="status" hidden>Se perdió la conexión. Podrás guardar cuando vuelva.</p>
-      <.form for={@profile_form} id="save-profile-form" phx-change="validate_profile" phx-submit="save_profile">
+      <.form for={@profile_form} id="save-profile-form" phx-submit="save_profile">
         <fieldset id="profile-fields" data-fields>
           <%= if not @profile_registered? do %>
             <.profile_input field={@profile_form[:name]} label="Nombre" type="text" autocomplete="name" />

@@ -65,11 +65,6 @@
       mounted() {
         this.previousFocus = document.activeElement;
         this.online = true;
-        if (this.el.id === 'profile-dialog') {
-          this.handleEvent('restore_profile_phone_focus', ({id}) => {
-            requestAnimationFrame(() => this.el.querySelector(`#${CSS.escape(id)}`)?.focus());
-          });
-        }
         this.dismiss = (event) => {
           event.preventDefault();
           if (this.el.id === 'profile-dialog') {

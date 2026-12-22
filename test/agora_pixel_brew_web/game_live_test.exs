@@ -23,6 +23,7 @@ defmodule AgoraPixelBrewWeb.GameLiveTest do
 
   test "solo sends one sound for a confirmed move and stays silent on load, rejection and reset" do
     {:ok, view, _html} = live(build_conn(), "/")
+    assert has_element?(view, "#board-sound[aria-pressed='true']")
     refute_push_event(view, "board-sound", _)
 
     render_click(element(view, "#cell-0"))

@@ -1,5 +1,4 @@
-// LiveView handles all gameplay events; JavaScript is only the LiveView transport
-// and an optional clipboard helper. There are no custom Phoenix Channels.
+// LiveView handles gameplay. Client hooks handle browser-only features.
 (function () {
   if (!window.Phoenix || !window.LiveView) {
     console.error("Phoenix/LiveView no disponibles. Ejecuta mix setup para copiar los bundles.");
@@ -12,7 +11,104 @@
     if (event.target.closest('#open-profile')) dismissedProfilePath = null;
   }, true);
 
+  const soundPreference = 'agora-pixel-brew:board-sound';
+  const soundNotes = new Map([
+    ['place', [392]],
+    ['merge', [392, 523]],
+    ['special', [440, 587, 784]],
+    ['chain', [330, 440, 587, 880]],
+    ['game_over', [523, 392, 262]]
+  ]);
+
   const hooks = {
+    BoardSound: {
+      mounted() {
+        this.online = true;
+        this.muted = false;
+        try {
+          this.muted = localStorage.getItem(soundPreference) === 'off';
+        } catch (_error) {
+          // The control still works for this visit if storage is blocked.
+        }
+
+        this.AudioContext = window.AudioContext || window.webkitAudioContext;
+        this.el.disabled = !this.AudioContext;
+        this.updateButton();
+        this.onInteraction = event => {
+          if (event.isTrusted && event.target !== this.el && !this.el.contains(event.target)) {
+            this.activateAudio();
+          }
+        };
+        this.toggle = event => {
+          if (!event.isTrusted) return;
+          this.muted = !this.muted;
+          this.updateButton();
+          try {
+            localStorage.setItem(soundPreference, this.muted ? 'off' : 'on');
+          } catch (_error) {
+            // Keep the current preference in memory.
+          }
+          if (this.muted) this.stopAudio();
+          else this.activateAudio();
+        };
+        this.el.addEventListener('click', this.toggle);
+        document.addEventListener('click', this.onInteraction, true);
+        this.handleEvent('board-sound', ({effect}) => this.playEffect(effect));
+      },
+      updateButton() {
+        this.el.setAttribute('aria-pressed', String(!this.muted));
+        this.el.querySelector('[data-sound-state]').textContent = this.muted ? 'no' : 'sí';
+      },
+      activateAudio() {
+        if (!this.AudioContext || this.muted) return;
+        try {
+          const audio = this.audio ??= new this.AudioContext();
+          if (audio.state !== 'running') audio.resume().catch(() => {});
+        } catch (_error) {
+          // The browser can block audio creation or playback.
+        }
+      },
+      playEffect(effect) {
+        const audio = this.audio;
+        const notes = soundNotes.get(effect);
+        if (!this.online || this.muted || audio?.state !== 'running' || !notes) return;
+
+        const output = this.output ??= audio.createGain().connect(audio.destination);
+        const start = audio.currentTime;
+        notes.forEach((frequency, index) => {
+          const time = start + index * 0.065;
+          const tone = audio.createOscillator();
+          const envelope = audio.createGain();
+          tone.type = effect === 'special' || effect === 'chain' ? 'triangle' : 'sine';
+          tone.frequency.value = frequency;
+          envelope.gain.setValueAtTime(0.0001, time);
+          envelope.gain.exponentialRampToValueAtTime(0.12, time + 0.012);
+          envelope.gain.exponentialRampToValueAtTime(0.0001, time + 0.12);
+          tone.connect(envelope).connect(output);
+          tone.start(time);
+          tone.stop(time + 0.12);
+          tone.onended = () => {
+            tone.disconnect();
+            envelope.disconnect();
+          };
+        });
+      },
+      stopAudio() {
+        this.output?.disconnect();
+        this.output = null;
+      },
+      disconnected() {
+        this.online = false;
+        this.stopAudio();
+      },
+      reconnected() { this.online = true; },
+      destroyed() {
+        document.removeEventListener('click', this.onInteraction, true);
+        this.el.removeEventListener('click', this.toggle);
+        this.stopAudio();
+        this.audio?.close().catch(() => {});
+      }
+    },
     ProfileConnection: {
       mounted() {
         this.online = true;

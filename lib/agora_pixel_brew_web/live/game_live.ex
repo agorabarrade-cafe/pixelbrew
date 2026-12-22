@@ -355,6 +355,20 @@ defmodule AgoraPixelBrewWeb.GameLive do
             <div class="board-header">
               <span class="board-title">✺ TU BARRA <span>· 6 × 6</span></span>
               <span class="turn-indicator">{turn_status(@game)}</span>
+              <button
+                id="board-sound"
+                class="board-sound"
+                type="button"
+                phx-hook="BoardSound"
+                phx-update="ignore"
+                aria-label="Sonido del tablero"
+                aria-pressed="true"
+                disabled
+              >
+                <.icon name="board-speaker" />
+                <span>Sonido</span>
+                <span class="board-sound-state" aria-hidden="true" data-sound-state>sí</span>
+              </button>
             </div>
             <div class="board" role="grid" aria-label="Tablero de Ágora Pixel Brew">
               <%= for {level, index} <- Enum.with_index(@game.board) do %>
@@ -497,6 +511,16 @@ defmodule AgoraPixelBrewWeb.GameLive do
     <div id={"#{@field.id}-errors"} aria-live="polite">
       <p :for={{message, _opts} <- @field.errors}>{message}</p>
     </div>
+    """
+  end
+
+  defp icon(%{name: "board-speaker"} = assigns) do
+    ~H"""
+    <svg class="board-sound-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M1 6h3l4-4v12l-4-4H1z" />
+      <path class="board-sound-waves" d="M10 6h2v4h-2zM12 3h2v2h-2zM14 5h2v6h-2zM12 11h2v2h-2z" />
+      <path class="board-sound-cross" d="M10 5h2v2h-2zM14 5h2v2h-2zM12 7h2v2h-2zM10 9h2v2h-2zM14 9h2v2h-2z" />
+    </svg>
     """
   end
 

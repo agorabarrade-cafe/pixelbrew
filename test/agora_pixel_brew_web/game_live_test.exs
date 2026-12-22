@@ -2,6 +2,8 @@ defmodule AgoraPixelBrewWeb.GameLiveTest do
   use ExUnit.Case, async: false
   import Phoenix.ConnTest
   import Phoenix.LiveViewTest
+  alias AgoraPixelBrew.Games
+
   @endpoint AgoraPixelBrewWeb.Endpoint
 
   setup do
@@ -17,6 +19,43 @@ defmodule AgoraPixelBrewWeb.GameLiveTest do
     assert html =~ "4 o más"
     assert render(view) =~ "cell-35"
     assert render_click(element(view, "#cell-0")) =~ "PUNTUACIÓN"
+  end
+
+  test "solo sends one sound for a confirmed move and stays silent on load, rejection and reset" do
+    {:ok, view, _html} = live(build_conn(), "/")
+    refute_push_event(view, "board-sound", _)
+
+    render_click(element(view, "#cell-0"))
+    assert_push_event(view, "board-sound", %{effect: :place})
+    assert has_element?(view, "#cell-0.filled")
+
+    render_hook(view, "place", %{"index" => "0"})
+    assert has_element?(view, "#game-message", "Esa casilla está ocupada.")
+    refute_push_event(view, "board-sound", _)
+
+    render_click(element(view, "#restart-game"))
+    assert has_element?(view, "#cell-0:not(.filled)")
+    refute_push_event(view, "board-sound", _)
+  end
+
+  test "both cooperative players receive one sound for the same confirmed move" do
+    assert {:ok, code} = Games.create_room("sound-host")
+    path = "/s/#{code}"
+
+    {:ok, host, _html} =
+      live(init_test_session(build_conn(), player_token: "sound-host"), path)
+
+    {:ok, guest, _html} =
+      live(init_test_session(build_conn(), player_token: "sound-guest"), path)
+
+    assert has_element?(host, "#cell-0:not([disabled])")
+    render_click(element(host, "#cell-0"))
+
+    assert_push_event(host, "board-sound", %{effect: :place})
+    assert_push_event(guest, "board-sound", %{effect: :place})
+    assert has_element?(guest, "#cell-0.filled")
+    refute_push_event(host, "board-sound", _)
+    refute_push_event(guest, "board-sound", _)
   end
 
   test "room creation controls appear in the lobby" do

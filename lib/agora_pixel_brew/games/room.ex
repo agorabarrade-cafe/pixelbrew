@@ -96,7 +96,7 @@ defmodule AgoraPixelBrew.Games.Room do
         with {:ok, game, meta} <- Engine.place(state.game, index),
              {:ok, saved} <- persist(state, game, state.players) do
           state = %{state | game: game, saved: saved}
-          publish(state)
+          publish_move(state, meta)
           {:reply, {:ok, meta}, state}
         else
           {:error, message} -> write_failed(state, message)
@@ -255,6 +255,17 @@ defmodule AgoraPixelBrew.Games.Room do
   defp publish(state) do
     Phoenix.PubSub.broadcast(@pubsub, topic(state.code), {:room_updated, state.code})
   end
+
+  defp publish_move(state, meta) do
+    effect = move_effect(state.game.over, meta)
+    Phoenix.PubSub.broadcast(@pubsub, topic(state.code), {:room_move, state.code, effect})
+  end
+
+  defp move_effect(true, _meta), do: :game_over
+  defp move_effect(false, %{merges: merges}) when merges >= 2, do: :chain
+  defp move_effect(false, %{special_merges: special}) when special > 0, do: :special
+  defp move_effect(false, %{merges: 1}), do: :merge
+  defp move_effect(false, _meta), do: :place
 
   def topic(code), do: "game:#{code}"
 end

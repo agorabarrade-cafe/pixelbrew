@@ -1,6 +1,7 @@
 defmodule AgoraPixelBrew.Games.RoomTest do
   use ExUnit.Case, async: false
   alias AgoraPixelBrew.Games
+  alias AgoraPixelBrew.Games.{Engine, Room}
 
   setup do
     owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AgoraPixelBrew.Repo, shared: true)
@@ -27,6 +28,32 @@ defmodule AgoraPixelBrew.Games.RoomTest do
     assert {:ok, updated_two} = Games.state(key, two)
     assert updated_one.board == updated_two.board
     assert updated_one.moves == 2
+  end
+
+  test "confirmed move notifications classify all five board outcomes" do
+    token = "sound-outcomes"
+    key = Games.solo_key(token)
+
+    variants = [
+      {:place, %{}, 0, 0},
+      {:merge, %{1 => 1, 6 => 1}, 1, 0},
+      {:special, %{1 => 1, 6 => 1, 8 => 1}, 1, 1},
+      {:chain, %{0 => 1, 1 => 1, 6 => 1, 8 => 2, 13 => 2}, 2, 1},
+      {:game_over, Map.new(0..35, &{&1, 2}) |> Map.delete(7), 0, 0}
+    ]
+
+    assert {:ok, _} = Games.open_solo(token)
+    :ok = Phoenix.PubSub.subscribe(AgoraPixelBrew.PubSub, Games.topic(key))
+
+    for {effect, tiles, merges, special_merges} <- variants do
+      board = Enum.map(0..35, &Map.get(tiles, &1, 0))
+      :sys.replace_state(Room.via(key), &%{&1 | game: %Engine{board: board}})
+
+      assert {:ok, %{merges: ^merges, special_merges: ^special_merges}} =
+               Games.place(key, token, 7)
+
+      assert_receive {:room_move, ^key, ^effect}
+    end
   end
 
   test "a third player cannot take a seat in a full room" do

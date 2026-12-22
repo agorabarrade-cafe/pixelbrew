@@ -257,14 +257,24 @@ defmodule AgoraPixelBrewWeb.GameLive do
     do: {:noreply, update(socket, :show_specials, &(!&1))}
 
   @impl true
-  def handle_info({:room_updated, key}, %{assigns: %{game_key: key}} = socket) do
-    case Games.state(key, socket.assigns.player_token) do
-      {:ok, state} -> {:noreply, socket |> update_game(state) |> maybe_prompt(state.over)}
-      {:error, message} -> {:noreply, assign(socket, error: message)}
-    end
-  end
+  def handle_info({:room_updated, key}, %{assigns: %{game_key: key}} = socket),
+    do: {:noreply, refresh_room(socket, key)}
+
+  def handle_info({:room_move, key, effect}, %{assigns: %{game_key: key}} = socket),
+    do: {:noreply, refresh_room(socket, key, effect)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp refresh_room(socket, key, effect \\ nil) do
+    case Games.state(key, socket.assigns.player_token) do
+      {:ok, state} ->
+        socket = socket |> update_game(state) |> maybe_prompt(state.over)
+        if effect, do: push_event(socket, "board-sound", %{effect: effect}), else: socket
+
+      {:error, message} ->
+        assign(socket, error: message)
+    end
+  end
 
   @impl true
   def render(assigns) do
